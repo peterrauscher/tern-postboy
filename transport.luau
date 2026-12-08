@@ -99,46 +99,54 @@ local function header_args(text: string): ({ string }?, { [string]: boolean } | 
 	return args, names
 end
 
--- Splits `-i` output into the response's status, header lines and body.
+-- Splits `-i` output into the final response's status, header lines and body,
+-- skipping interim 1xx responses.
 local function parse(out: string): Response
-	local line_end = string.find(out, "\n", 1, true)
-	local status_line = string.gsub(string.sub(out, 1, (line_end or #out + 1) - 1), "\r$", "")
-	local code, reason = string.match(status_line, "^HTTP/[%d%.]+%s+(%d%d%d)%s*(.-)%s*$")
-	if not code or not reason then
-		return failure("curl printed no HTTP status line")
-	end
-	-- The head ends at the first blank line, CRLF or bare LF.
-	local s1, e1 = string.find(out, "\r\n\r\n", 1, true)
-	local s2, e2 = string.find(out, "\n\n", 1, true)
-	local head_end: number?, body_start: number? = nil, nil
-	if s1 and (not s2 or s1 <= s2) then
-		head_end, body_start = s1, (e1 :: number) + 1
-	elseif s2 then
-		head_end, body_start = s2, (e2 :: number) + 1
-	end
-	local head = if head_end then string.sub(out, 1, head_end - 1) else out
-	local body = if body_start then string.sub(out, body_start) else ""
-	local lines: { string } = {}
-	local first = true
-	for l in string.gmatch(head .. "\n", "([^\n]*)\n") do
-		if first then
-			first = false
+	local rest = out
+	while true do
+		local line_end = string.find(rest, "\n", 1, true)
+		local status_line = string.gsub(string.sub(rest, 1, (line_end or #rest + 1) - 1), "\r$", "")
+		local code, reason = string.match(status_line, "^HTTP/[%d%.]+%s+(%d%d%d)%s*(.-)%s*$")
+		if not code or not reason then
+			return failure("curl printed no HTTP status line")
+		end
+		-- The head ends at the first blank line, CRLF or bare LF.
+		local s1, e1 = string.find(rest, "\r\n\r\n", 1, true)
+		local s2, e2 = string.find(rest, "\n\n", 1, true)
+		local head_end: number?, body_start: number? = nil, nil
+		if s1 and (not s2 or s1 <= s2) then
+			head_end, body_start = s1, (e1 :: number) + 1
+		elseif s2 then
+			head_end, body_start = s2, (e2 :: number) + 1
+		end
+		local head = if head_end then string.sub(rest, 1, head_end - 1) else rest
+		local body = if body_start then string.sub(rest, body_start) else ""
+		if string.sub(code, 1, 1) == "1" and code ~= "101" and body_start then
+			rest = body
 		else
-			l = string.gsub(l, "\r$", "")
-			if l ~= "" then
-				table.insert(lines, l)
+			local lines: { string } = {}
+			local first = true
+			for l in string.gmatch(head .. "\n", "([^\n]*)\n") do
+				if first then
+					first = false
+				else
+					l = string.gsub(l, "\r$", "")
+					if l ~= "" then
+						table.insert(lines, l)
+					end
+				end
 			end
+			if #body > MAX_BODY_BYTES then
+				return failure("Response body is larger than " .. MAX_BODY_BYTES // (1024 * 1024) .. " MiB")
+			end
+			return {
+				status = if reason ~= "" then code .. " " .. reason else code,
+				headers = table.concat(lines, "\n"),
+				body = body,
+				error = "",
+			}
 		end
 	end
-	if #body > MAX_BODY_BYTES then
-		return failure("Response body is larger than " .. MAX_BODY_BYTES // (1024 * 1024) .. " MiB")
-	end
-	return {
-		status = if reason ~= "" then code .. " " .. reason else code,
-		headers = table.concat(lines, "\n"),
-		body = body,
-		error = "",
-	}
 end
 
 local function curl_error(result: ProcessResult): string
