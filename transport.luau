@@ -54,6 +54,16 @@ local function trim(s: string): string
 	return out
 end
 
+local function has_control(s: string, allow_tab: boolean): boolean
+	for i = 1, #s do
+		local b = string.byte(s, i)
+		if (b < 32 and not (allow_tab and b == 9)) or b == 127 then
+			return true
+		end
+	end
+	return false
+end
+
 -- Reports whether `s` is an RFC 9110 token, the syntax of a method or header name.
 local function is_token(s: string): boolean
 	return s ~= "" and string.find(s, "^[%w!#%$%%&'%*%+%-%.%^_`|~]+$") ~= nil
@@ -75,6 +85,9 @@ local function header_args(text: string): ({ string }?, { [string]: boolean } | 
 			end
 			if not is_token(name) then
 				return nil, "Header line " .. n .. " has an invalid name: " .. line
+			end
+			if has_control(value, true) then
+				return nil, "Header line " .. n .. " has a control character in its value"
 			end
 			value = trim(value)
 			-- curl reads "Name:" as removing the header and "Name;" as sending it empty.
@@ -151,8 +164,8 @@ local function build(method: string, url: string, headers: string, body: string)
 	if not string.find(string.lower(url), "^https?://[^/?#]") then
 		return nil, "URL must start with http:// or https:// and name a host"
 	end
-	if string.find(url, " ", 1, true) then
-		return nil, "URL must not contain spaces"
+	if string.find(url, " ", 1, true) or has_control(url, false) then
+		return nil, "URL must not contain spaces or control characters"
 	end
 	local hargs, names_or_err = header_args(headers)
 	if not hargs then
