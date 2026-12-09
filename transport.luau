@@ -42,7 +42,15 @@ local CONNECT_TIMEOUT_S = 10
 local PROCESS_TIMEOUT_MS = (MAX_TIME_S + 5) * 1000
 local MAX_BODY_BYTES = 8 * 1024 * 1024
 
-local CURL = "curl"
+-- Tries `curl` on PATH first, then common install paths, because a daemon
+-- started by launchd or systemd may have a short PATH.
+local CURL = {
+	"curl",
+	"/usr/bin/curl",
+	"/opt/homebrew/opt/curl/bin/curl",
+	"/opt/homebrew/bin/curl",
+	"/usr/local/bin/curl",
+}
 
 local function failure(message: string): Response
 	return { status = "", headers = "", body = "", error = message }
@@ -247,22 +255,29 @@ local function send(method: string, url: string, headers: string, body: string, 
 		timeout_ms = PROCESS_TIMEOUT_MS,
 		stdin = if body ~= "" then body else nil,
 	}
-	local argv: { string } = { CURL }
-	for _, a in args do
-		table.insert(argv, a)
-	end
-	local ok, err = pcall(function()
-		tern.process.run(argv, opts, function(result: ProcessResult, cx: any)
-			if result.timed_out or result.status ~= 0 then
-				done(failure(curl_error(result)), cx)
-			else
-				done(parse(result.stdout), cx)
+	local last = "curl is not installed on this machine"
+	for _, curl in CURL do
+		if curl == "curl" or tern.fs.exists(curl) then
+			local argv: { string } = { curl }
+			for _, a in args do
+				table.insert(argv, a)
 			end
-		end)
-	end)
-	if not ok then
-		finish_later(failure("Could not start curl: " .. tostring(err)))
+			local ok, err = pcall(function()
+				tern.process.run(argv, opts, function(result: ProcessResult, cx: any)
+					if result.timed_out or result.status ~= 0 then
+						done(failure(curl_error(result)), cx)
+					else
+						done(parse(result.stdout), cx)
+					end
+				end)
+			end)
+			if ok then
+				return
+			end
+			last = tostring(err)
+		end
 	end
+	finish_later(failure("Could not start curl: " .. last))
 end
 
 return {
