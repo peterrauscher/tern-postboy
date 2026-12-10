@@ -72,6 +72,49 @@ local function header_pairs(text: string): { { string } }
 	return pairs_
 end
 
+local function header_value(text: string, wanted: string): string?
+	wanted = string.lower(wanted)
+	for _, pair in header_pairs(text) do
+		if string.lower(pair[1]) == wanted then
+			return pair[2]
+		end
+	end
+	return nil
+end
+
+-- Maps a Content-Type value to a highlighter language.
+local function lang_of(content_type: string?): string?
+	if not content_type then
+		return nil
+	end
+	local ct = string.lower(content_type)
+	if string.find(ct, "json", 1, true) then
+		return "json"
+	elseif string.find(ct, "html", 1, true) then
+		return "html"
+	elseif string.find(ct, "xml", 1, true) then
+		return "xml"
+	elseif string.find(ct, "javascript", 1, true) then
+		return "javascript"
+	elseif string.find(ct, "css", 1, true) then
+		return "css"
+	elseif string.find(ct, "yaml", 1, true) then
+		return "yaml"
+	end
+	return nil
+end
+
+-- Guesses JSON or HTML from the body's first character, for when Content-Type names no language.
+local function sniff(body: string): string?
+	local first = string.match(body, "^%s*(.)")
+	if first == "{" or first == "[" then
+		return "json"
+	elseif first == "<" then
+		return "html"
+	end
+	return nil
+end
+
 local function size(n: number): string
 	if n < 1024 then
 		return n .. " B"
@@ -187,6 +230,7 @@ local function request_view(state: any): Node
 			text = body,
 			cursor = cursor_for(state, "body"),
 			placeholder = '{ "name": "value" }',
+			lang = lang_of(header_value(headers, "content-type")) or sniff(body),
 			variant = "field",
 			maxLines = 14,
 			aria = "Request body",
@@ -289,7 +333,7 @@ local function response_view(state: any): Node
 				ui.text({ ui.span("Binary body not shown, " .. size(#body), "muted") })
 			)
 		else
-			table.insert(body_children, ui.code(shown))
+			table.insert(body_children, ui.code(shown, lang_of(header_value(rheaders, "content-type")) or sniff(body)))
 			if cut then
 				table.insert(body_children, cut)
 			end
