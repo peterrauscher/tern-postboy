@@ -34,6 +34,8 @@ M.ids = {
 	body = "main.request.body_field.body",
 }
 
+local BODY_LIMIT = 256 * 1024
+
 local METHOD_DETAIL: { [string]: string } = {
 	GET = "read",
 	POST = "create",
@@ -54,6 +56,44 @@ local function method_options(): { any }
 		table.insert(options, { value = m, label = m, detail = METHOD_DETAIL[m] })
 	end
 	return options
+end
+
+-- Parses "Name: value" lines into { name, value } pairs. Skips blank lines; a line without a colon becomes { line, "" }.
+local function header_pairs(text: string): { { string } }
+	local pairs_ = {}
+	for line in string.gmatch(text, "[^\r\n]+") do
+		local name, value = string.match(line, "^%s*([^:]+):%s*(.-)%s*$")
+		if name and name ~= "" then
+			table.insert(pairs_, { name, value or "" })
+		elseif string.match(line, "%S") then
+			table.insert(pairs_, { line, "" })
+		end
+	end
+	return pairs_
+end
+
+local function size(n: number): string
+	if n < 1024 then
+		return n .. " B"
+	elseif n < 1024 * 1024 then
+		return string.format("%.1f KB", n / 1024)
+	end
+	return string.format("%.1f MB", n / (1024 * 1024))
+end
+
+local function status_tone(code: number?): string
+	if not code then
+		return "neutral"
+	elseif code >= 500 then
+		return "error"
+	elseif code >= 400 then
+		return "warning"
+	elseif code >= 300 then
+		return "info"
+	elseif code >= 200 then
+		return "success"
+	end
+	return "neutral"
 end
 
 -- Returns the cursor for the focused field only; other fields get nil.
@@ -198,10 +238,68 @@ local function response_view(state: any): Node
 		}
 	else
 		local status = str(result.status)
+		local code = tonumber(string.match(status, "(%d%d%d)"))
+		local body = str(result.body)
+		local rheaders = str(result.headers)
+		local hpairs = header_pairs(rheaders)
+
+		local summary: { any } = {
+			ui.span(size(#body), "muted num"),
+			ui.span("  ·  " .. #hpairs .. " headers", "muted"),
+		}
 		local status_row = ui.node("row", { key = "status", role = "postboy.status", gap = "md", align = "center" }, {
-			ui.badge(if status ~= "" then status else "no status", "neutral"),
+			ui.badge(if status ~= "" then status else "no status", status_tone(code)),
+			ui.node("text", { key = "summary", spans = summary }),
 		})
-		children = { status_row, ui.code(str(result.headers)), ui.code(str(result.body)) }
+
+		local kv_rows = {}
+		for _, pair in hpairs do
+			table.insert(kv_rows, { pair[1], { ui.span(pair[2], "mono") } })
+		end
+		local headers_section = ui.node("section", {
+			key = "headers",
+			head = { ui.span("Headers", "strong"), ui.span("  " .. #hpairs, "muted num") },
+			collapsible = true,
+			collapsed = #hpairs > 12,
+		}, {
+			if #kv_rows > 0 then ui.kv(kv_rows) else ui.text({ ui.span("No headers", "muted") }),
+		})
+
+		local shown = body
+		local cut: Node? = nil
+		if #body > BODY_LIMIT then
+			shown = string.sub(body, 1, BODY_LIMIT)
+			cut = ui.text({ ui.span("Showing the first " .. size(BODY_LIMIT) .. " of " .. size(#body), "muted") })
+		end
+		-- A cut may split a UTF-8 sequence: drop up to 3 trailing bytes. Anything still invalid is binary.
+		if cut then
+			for _ = 1, 3 do
+				if utf8.len(shown) ~= nil then
+					break
+				end
+				shown = string.sub(shown, 1, #shown - 1)
+			end
+		end
+		local body_children: { Node } = {}
+		if body == "" then
+			table.insert(body_children, ui.text({ ui.span("Empty body", "muted") }))
+		elseif utf8.len(shown) == nil then
+			table.insert(
+				body_children,
+				ui.text({ ui.span("Binary body not shown, " .. size(#body), "muted") })
+			)
+		else
+			table.insert(body_children, ui.code(shown))
+			if cut then
+				table.insert(body_children, cut)
+			end
+		end
+		local body_section = ui.node("section", {
+			key = "body",
+			head = { ui.span("Body", "strong") },
+		}, body_children)
+
+		children = { status_row, headers_section, body_section }
 	end
 
 	return ui.node("col", { key = "response", role = "postboy.response", gap = "md" }, {
