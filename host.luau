@@ -88,6 +88,41 @@ local function next_offset(s: string, u: number): number
 	return n
 end
 
+-- The UTF-16 bounds of the line holding offset `u`.
+local function line_bounds(s: string, u: number): (number, number)
+	local b = byte_at(s, u)
+	local head = string.sub(s, 1, b - 1)
+	local start_b = 1
+	for i = #head, 1, -1 do
+		if string.byte(head, i) == 10 then
+			start_b = i + 1
+			break
+		end
+	end
+	local nl = string.find(s, "\n", b, true)
+	local end_b = if nl then nl else #s + 1
+	return u16len(string.sub(s, 1, start_b - 1)), u16len(string.sub(s, 1, end_b - 1))
+end
+
+-- The offset one line up (`dir` -1) or down (+1) at the same column, or nil
+-- on the first or last line.
+local function vertical(s: string, u: number, dir: number): number?
+	local start, stop = line_bounds(s, u)
+	local col = u - start
+	if dir < 0 then
+		if start == 0 then
+			return nil
+		end
+		local pstart, pstop = line_bounds(s, start - 1)
+		return math.min(pstart + col, pstop)
+	end
+	if stop >= u16len(s) then
+		return nil
+	end
+	local nstart, nstop = line_bounds(s, stop + 1)
+	return math.min(nstart + col, nstop)
+end
+
 local function focus(state: State, field: string?)
 	state.focus = field
 	state.cursor = if field then u16len((state :: any)[field]) else 0
@@ -251,11 +286,17 @@ local request: BlockDef<State> = {
 		elseif name == "right" then
 			state.cursor = next_offset(s, state.cursor)
 		elseif name == "home" then
-			state.cursor = 0
+			state.cursor = (line_bounds(s, state.cursor))
 		elseif name == "end" then
-			state.cursor = u16len(s)
+			local _, stop = line_bounds(s, state.cursor)
+			state.cursor = stop
 		elseif name == "up" or name == "down" then
-			cycle_focus(state, if name == "up" then -1 else 1)
+			local to = if MULTILINE[field] then vertical(s, state.cursor, if name == "up" then -1 else 1) else nil
+			if to then
+				state.cursor = to
+			else
+				cycle_focus(state, if name == "up" then -1 else 1)
+			end
 		elseif key.text and key.text ~= "" then
 			insert(state, key.text)
 		else
