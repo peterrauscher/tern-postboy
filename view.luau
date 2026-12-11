@@ -352,6 +352,21 @@ local function response_view(state: any): Node
 	})
 end
 
+local function legend(): Node
+	return ui.node("col", { key = "legend", role = "postboy.legend" }, {
+		ui.text({
+			ui.span("Tab", "key"),
+			ui.span(" next field  ", "dim"),
+			ui.span("⇧Tab", "key"),
+			ui.span(" previous field  ", "dim"),
+			ui.span("⌘⏎", "key"),
+			ui.span(" send  ", "dim"),
+			ui.span("⌥↑ ⌥↓", "key"),
+			ui.span(" change method", "dim"),
+		}),
+	})
+end
+
 function M.render(state: any): BlockView
 	return {
 		main = ui.node("col", { role = "postboy.main", gap = "lg" }, {
@@ -359,6 +374,7 @@ function M.render(state: any): BlockView
 			request_view(state),
 			response_view(state),
 		}),
+		dock = ui.node("col", { role = "postboy.dock" }, { legend() }),
 	}
 end
 

@@ -4,7 +4,8 @@
 -- file owns the per-block state and its lifecycle.
 --
 -- Keys: Tab and Shift+Tab move between URL, headers and body. Cmd+Enter or
--- Ctrl+Enter sends, as does Enter in the URL. Esc closes the method menu.
+-- Ctrl+Enter sends, as does Enter in the URL. Option+Up and Option+Down change
+-- the method. Esc closes the method menu.
 --
 -- Nothing is saved. Headers, bodies and URLs often carry tokens, so a draft
 -- lasts only as long as the block's run and never reaches the daemon's pane
@@ -141,6 +142,17 @@ local function cycle_focus(state: State, dir: number)
 	focus(state, order[nxt])
 end
 
+local function cycle_method(state: State, dir: number)
+	local methods: { string } = view.METHODS
+	local at = 1
+	for i, m in methods do
+		if m == state.method then
+			at = i
+		end
+	end
+	state.method = methods[((at - 1 + dir) % #methods) + 1]
+end
+
 -- Replaces `from..to` of the focused field with `text` and puts the caret after it.
 local function insert(state: State, text: string, from: number?, to: number?)
 	local field = state.focus
@@ -236,6 +248,10 @@ local request: BlockDef<State> = {
 		local name = key.name
 		if (key.meta or key.ctrl) and name == "enter" then
 			send(state)
+			return true
+		end
+		if key.alt and (name == "up" or name == "down") then
+			cycle_method(state, if name == "up" then -1 else 1)
 			return true
 		end
 		if name == "escape" then
