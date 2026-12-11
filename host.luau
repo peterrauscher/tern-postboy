@@ -27,10 +27,14 @@ type State = {
 	focus: string?,
 	cursor: number,
 	menu: boolean,
+	seq: number,
 }
 
 local FIELDS: { [string]: boolean } = { url = true, headers = true, body = true }
 local MULTILINE: { [string]: boolean } = { headers = true, body = true }
+
+-- Pane IDs survive Restart, so the state object identifies a block run.
+local running: { [number]: State } = {}
 
 -- Cursors and edit ranges are offsets in UTF-16 code units.
 
@@ -124,6 +128,21 @@ local function vertical(s: string, u: number, dir: number): number?
 	return math.min(nstart + col, nstop)
 end
 
+-- Reports whether this run is current and its pane still exists. Blocks get
+-- no close callback, so this check drops the state of a closed pane.
+local function alive(state: State): boolean
+	if running[state.cx.pane] ~= state then
+		return false
+	end
+	for _, p in tern.pane.list() do
+		if p.pane == state.cx.pane then
+			return true
+		end
+	end
+	running[state.cx.pane] = nil
+	return false
+end
+
 local function focus(state: State, field: string?)
 	state.focus = field
 	state.cursor = if field then u16len((state :: any)[field]) else 0
@@ -186,10 +205,16 @@ local function send(state: State)
 		focus(state, "url")
 		return
 	end
+	state.seq += 1
+	local seq = state.seq
 	state.busy = true
 	state.menu = false
 	state.cx:status("working", { msg = state.method .. " " .. url })
 	local ok, err = pcall(transport.send, state.method, url, state.headers, state.body, function(res: Response)
+		-- A stale run, a closed pane or a superseded request drops the answer.
+		if not alive(state) or state.seq ~= seq then
+			return
+		end
 		state.busy = false
 		local result: Response = {
 			status = tostring(res.status or ""),
@@ -224,6 +249,10 @@ local request: BlockDef<State> = {
 	font = "sans",
 
 	init = function(cx, _args, _saved)
+		local previous = running[cx.pane]
+		if previous then
+			running[cx.pane] = nil
+		end
 		local state: State = {
 			cx = cx,
 			method = "GET",
@@ -235,7 +264,9 @@ local request: BlockDef<State> = {
 			focus = nil,
 			cursor = 0,
 			menu = false,
+			seq = 0,
 		}
+		running[cx.pane] = state
 		focus(state, "url")
 		return state
 	end,
