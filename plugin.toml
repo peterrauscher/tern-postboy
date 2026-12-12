@@ -6,6 +6,7 @@ description = "Send HTTP requests with curl and inspect the response in Tern."
 icon = "globe"
 host = "host.luau"
 window = "window.luau"
+styles = ["postboy.css"]
 
 [[blocks]]
 id = "request"
