@@ -37,6 +37,12 @@ Postboy colors the status badge by its class (2xx, 3xx, 4xx or 5xx). It highligh
 
 Postboy shows redirect responses without following them. Requests time out after 30 seconds. The response body limit is 8 MiB.
 
+## Paste a curl command
+
+Paste a curl command into any field to fill the method, URL, headers and body. Postboy never runs the command. If the paste contains a shell variable, reads a file, or uses a flag Postboy doesn't know, Postboy inserts it as plain text.
+
+Postboy reads `-X`, `-H`, `-d` and the other `--data` flags, `--json`, `-G`, `-I`, `-b`, `-A`, `-e`, `-u` and `--oauth2-bearer`. It skips flags that don't change the request, such as `-s`, `-L` and `-k`. A `$` prompt copied in front of `curl` is fine.
+
 ## Keyboard shortcuts
 
 | Key | Action |
@@ -72,4 +78,5 @@ cx:new_block("tern-postboy.request", { "https://example.com/api", "POST" })
 | `host.luau` | Holds each block's draft and response, and handles keys and edits. |
 | `view.luau` | Draws the request form and the response. |
 | `transport.luau` | Checks the request and runs curl without a shell. |
+| `curl.luau` | Turns a pasted curl command into a draft. |
 | `postboy.css` | Sets field widths, fonts and scrolling. |
