@@ -278,6 +278,14 @@ local request: BlockDef<State> = {
 		return state
 	end,
 
+	title = function(state)
+		local host = string.match(state.url, "^%a[%w+.-]*://([^/?#]+)")
+		if host then
+			return "Postboy · " .. state.method .. " " .. host
+		end
+		return "Postboy"
+	end,
+
 	view = function(state, _cx)
 		return view.render(state)
 	end,
