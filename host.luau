@@ -5,7 +5,8 @@
 --
 -- Keys: Tab and Shift+Tab move between URL, headers and body. Cmd+Enter or
 -- Ctrl+Enter sends, as does Enter in the URL. Option+Up and Option+Down change
--- the method. Esc closes the method menu.
+-- the method. Esc closes the method menu. Pasting a curl command fills the
+-- draft instead of inserting the text.
 --
 -- Nothing is saved. Headers, bodies and URLs often carry tokens, so a draft
 -- lasts only as long as the block's run and never reaches the daemon's pane
@@ -13,6 +14,7 @@
 
 local view = require("./view")
 local transport = require("./transport")
+local curl_import = require("./curl")
 
 type Response = { status: string, headers: string, body: string, error: string }
 
@@ -244,6 +246,24 @@ local function field_of(id: any): string?
 	return string.match(id, "([^.]+)$")
 end
 
+local function apply_curl(state: State, text: string): boolean
+	local draft = curl_import.parse(text)
+	if not draft then
+		return false
+	end
+	state.method = draft.method
+	state.url = draft.url
+	state.headers = draft.headers
+	state.body = draft.body
+	state.menu = false
+	if not state.busy then
+		state.result = nil
+		state.cx:status(nil)
+	end
+	focus(state, "url")
+	return true
+end
+
 local request: BlockDef<State> = {
 	features = { "edit" },
 	font = "sans",
@@ -312,6 +332,9 @@ local request: BlockDef<State> = {
 			return true
 		end
 		if name == "paste" then
+			if apply_curl(state, key.text or "") then
+				return true
+			end
 			if not state.focus then
 				focus(state, "url")
 			end
@@ -375,10 +398,14 @@ local request: BlockDef<State> = {
 		elseif e.ev == "edit" and field and FIELDS[field] then
 			local s: string = (state :: any)[field]
 			if e.len == u16len(s) then
+				local text = e.text or ""
+				if text ~= "" and apply_curl(state, text) then
+					return
+				end
 				state.focus = field
 				state.cursor = tonumber(e.cursor) or state.cursor
-				if e.from ~= e.to or (e.text or "") ~= "" then
-					insert(state, e.text or "", e.from, e.to)
+				if e.from ~= e.to or text ~= "" then
+					insert(state, text, e.from, e.to)
 					state.cursor = math.min(tonumber(e.cursor) or state.cursor, u16len((state :: any)[field]))
 				end
 			end
