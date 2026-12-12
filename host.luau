@@ -248,15 +248,22 @@ local request: BlockDef<State> = {
 	features = { "edit" },
 	font = "sans",
 
-	init = function(cx, _args, _saved)
+	-- `args` holds an optional URL, then an optional method, as in
+	-- `cx:new_block("tern-postboy.request", { url, "POST" })`.
+	init = function(cx, args, _saved)
 		local previous = running[cx.pane]
 		if previous then
 			running[cx.pane] = nil
 		end
+		local method = string.upper(args[2] or "GET")
+		local known = false
+		for _, m in view.METHODS do
+			known = known or m == method
+		end
 		local state: State = {
 			cx = cx,
-			method = "GET",
-			url = "",
+			method = if known then method else "GET",
+			url = args[1] or "",
 			headers = "",
 			body = "",
 			busy = false,
