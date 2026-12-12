@@ -15,6 +15,8 @@ export type Draft = {
 	body: string,
 }
 
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
 -- Boolean flags. Skipping one does not change the request we can send.
 local IGNORE_BOOL: { [string]: boolean } = {
 	silent = true,
@@ -134,6 +136,10 @@ local SHORT: { [string]: string } = {
 	C = "continue-at",
 	Y = "speed-limit",
 	y = "speed-time",
+	b = "cookie",
+	A = "user-agent",
+	e = "referer",
+	u = "user",
 }
 
 local function trim(s: string): string
@@ -144,6 +150,25 @@ end
 
 local function is_token(s: string): boolean
 	return s ~= "" and string.find(s, "^[%w!#%$%%&'%*%+%-%.%^_`|~]+$") ~= nil
+end
+
+local function base64(data: string): string
+	local out: { string } = {}
+	local n = #data
+	for i = 1, n, 3 do
+		local a = string.byte(data, i) :: number
+		local b = string.byte(data, i + 1)
+		local c = string.byte(data, i + 2)
+		local n1 = a // 4
+		local n2 = (a % 4) * 16 + (if b then (b :: number) // 16 else 0)
+		local n3 = if b then ((b :: number) % 16) * 4 + (if c then (c :: number) // 64 else 0) else nil
+		local n4 = if c then (c :: number) % 64 else nil
+		table.insert(out, string.sub(B64, n1 + 1, n1 + 1))
+		table.insert(out, string.sub(B64, n2 + 1, n2 + 1))
+		table.insert(out, if n3 then string.sub(B64, n3 + 1, n3 + 1) else "=")
+		table.insert(out, if n4 then string.sub(B64, n4 + 1, n4 + 1) else "=")
+	end
+	return table.concat(out)
 end
 
 -- Shell words. Nil on an unclosed quote or a `$` / backtick expansion.
@@ -349,6 +374,12 @@ local function parse(text: string): Draft?
 		return false
 	end
 
+	local function set_header(name: string, value: string)
+		drop_header(name)
+		removed[string.lower(name)] = nil
+		table.insert(headers, name .. ": " .. value)
+	end
+
 	local function add_data(value: string, literal_at: boolean): boolean
 		if not literal_at and string.sub(value, 1, 1) == "@" then
 			return false
@@ -401,6 +432,35 @@ local function parse(text: string): Draft?
 				return false
 			end
 			url = arg
+		elseif long == "cookie" then
+			if not arg or string.sub(arg, 1, 1) == "@" or not string.find(arg, "=", 1, true) then
+				return false
+			end
+			set_header("Cookie", arg)
+		elseif long == "user-agent" then
+			if not arg then
+				return false
+			end
+			set_header("User-Agent", arg)
+		elseif long == "referer" then
+			if not arg then
+				return false
+			end
+			set_header("Referer", arg)
+		elseif long == "user" then
+			if not arg then
+				return false
+			end
+			local user, pass = string.match(arg, "^([^:]*):(.*)$")
+			if not user or not pass then
+				return false
+			end
+			set_header("Authorization", "Basic " .. base64(user .. ":" .. pass))
+		elseif long == "oauth2-bearer" then
+			if not arg or arg == "" then
+				return false
+			end
+			set_header("Authorization", "Bearer " .. arg)
 		else
 			return false
 		end
