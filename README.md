@@ -1,8 +1,17 @@
+# Postboy for Tern
+
 ![Postboy for Tern](assets/banner.webp)
 
 Send an HTTP request from a Tern pane and read the response beside your terminal. Postboy uses curl, colors the status, and formats the body. Nothing to configure and no request history kept.
 
 ![A GitHub API request and its JSON response in Postboy](assets/postboy.png)
+
+## What it does
+
+- **Request editor.** Type a URL, choose a method, enter headers, and write JSON, form text, or GraphQL in the body.
+- **Readable responses.** Color status codes, inspect response headers, and format JSON, HTML, XML, JavaScript, CSS, and YAML.
+- **curl paste.** Drop a curl command into any field to fill in the request without running the command.
+- **Private by default.** Drafts and responses stay in memory and disappear when the plugin reloads or Tern restarts.
 
 ## Install
 
@@ -24,7 +33,7 @@ Press `Cmd+Enter` or `Ctrl+Enter` to send from any field. Postboy disables **Sen
 
 The response shows a colored status badge, the response headers, and a formatted body. JSON, HTML, XML, JavaScript, CSS and YAML get syntax highlighting from the `Content-Type` header. A body that starts with `{` or `[` shows as JSON when the header names nothing. Postboy shows the first 256 KB of a long response and the size of a binary one.
 
-A failed connection shows the error with a **Retry** button. Redirects show as-is, without following them. Requests time out after 30 seconds, and the response body limit is 8 MiB.
+A failed connection shows the error with a **Retry** button. Redirects show as-is, without following them.
 
 ## Paste a curl command
 
@@ -45,11 +54,14 @@ Postboy reads `-X`, `-H`, `-d` and the other `--data` flags, `--json`, `-G`, `-I
 
 To replace selected text, turn on **Native composer editing** under **Settings > Terminal**. Select text with the mouse or hold Shift and use the arrow keys, then paste.
 
-## Privacy
+## Limits
 
-Postboy keeps drafts and responses in memory only. Reloading the plugin or restarting the Tern daemon clears each block, and no request history is stored anywhere.
+- Requests time out after 30 seconds.
+- The response body limit is 8 MiB.
+- Postboy shows redirects as received and does not follow them.
+- Drafts and responses are not saved between sessions.
 
-## Open a request from another plugin
+## Use Postboy from another plugin
 
 Postboy exposes its block to other plugins:
 
